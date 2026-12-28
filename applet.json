@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 2,
+  "id": "@rightplace/model-playground",
+  "version": "0.1.0",
+  "package": {
+    "sdkVersion": "^0.1.0",
+    "minHostVersion": "1.0.0-rc.21",
+    "publisher": {
+      "name": "RightPlace"
+    }
+  },
+  "name": "Model Playground",
+  "author": "RightPlace Team",
+  "icon": "FlaskConical",
+  "color": "#0d9488",
+  "category": "Developer",
+  "description": "Ask several AI models the same thing and compare their answers, speed and memory.",
+  "maturity": "alpha",
+  "defaultTabType": "rightplace.model-playground.playground",
+  "resourceTypes": [
+    "rightplace.model-playground.playground"
+  ],
+  "folderTemplate": "rightplace/model-playground/{slug}",
+  "tabs": [
+    {
+      "id": "content",
+      "label": "Tests"
+    },
+    {
+      "id": "settings"
+    }
+  ],
+  "scopes": [
+    "models:run",
+    "resources:read",
+    "resourceDb:read",
+    "resourceDb:write",
+    "resource_sync:read",
+    "resource_sync:manage",
+    "applet:state",
+    "places:write",
+    "navigation:write",
+    "clipboard:write"
+  ],
+  "sync": {
+    "databases": [
+      {
+        "id": "playground",
+        "engine": "sqlite",
+        "scope": "resource",
+        "filename": "playground.db",
+        "schemaEpoch": 1,
+        "tables": {
+          "include": [
+            "test"
+          ],
+          "exclude": [],
+          "policies": {
+            "test": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            }
+          }
+        }
+      },
+      {
+        "id": "device",
+        "engine": "sqlite",
+        "scope": "resource",
+        "filename": "device.db",
+        "schemaEpoch": 1,
+        "deviceOnly": true,
+        "tables": {
+          "include": [],
+          "policies": {}
+        }
+      }
+    ]
+  },
+  "addForm": {
+    "fields": [
+      {
+        "id": "name-env",
+        "type": "rp-name-env",
+        "key": "_meta",
+        "label": ""
+      }
+    ]
+  },
+  "categories": [],
+  "methods": [],
+  "tools": [],
+  "events": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "frontend": {
+    "entry": "dist/index.js",
+    "mount": "mount"
+  }
+}
