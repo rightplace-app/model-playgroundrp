@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { measure, seconds, shortName, size, speed, type Live } from "../page/lib/measure";
+import { measure, seconds, shortName, size, speed, TOO_OLD, whyNot, type Live } from "../page/lib/measure";
 import type { Test } from "../page/lib/store";
 
 const test: Test = { id: "t", title: "", system: " ", message: "Hello", temperature: 0, maxTokens: 64, models: ["acme/a-GGUF"], createdAt: 1 };
@@ -47,6 +47,11 @@ describe("one model's answer", () => {
     const m = models(false, (h) => { h.onStage("answering"); h.onText("Go"); throw new Error("The computer was nearly out of memory."); });
     expect(await measure(m.sdk, test, "acme/a-GGUF", () => {}, () => {}, m.now)).toMatchObject({ ended: "refused", text: "Go", error: "The computer was nearly out of memory." });
   });
+});
+
+it("tells a RightPlace without the capability from a failure", () => {
+  expect(whyNot(new Error("Command cmd_resource_sdk_models_list not found"))).toBe(TOO_OLD);
+  expect(whyNot("The models could not be read")).toBe("The models could not be read");
 });
 
 it("writes numbers short", () => {

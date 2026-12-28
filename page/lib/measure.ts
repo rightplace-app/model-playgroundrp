@@ -8,7 +8,15 @@ export interface Live {
   text: string;
 }
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+export const TOO_OLD = "Update RightPlace to run models here.";
+
+/** Why no model can be asked. The page of a RightPlace can be newer than the program under it. */
+export function whyNot(error: unknown): string {
+  const message = messageOf(error);
+  return /\bcommand\b.*\bnot found\b/i.test(message) ? TOO_OLD : message;
+}
+
+export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
  * Asks `model` and answers the finished run; it never rejects, a refusal is a run too.

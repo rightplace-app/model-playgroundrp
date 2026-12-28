@@ -7,14 +7,16 @@ import { shortName, size } from "./lib/measure.js";
 import type { Run, Test } from "./lib/store.js";
 import type { Runner } from "./lib/useRunner.js";
 
-export function TestView({ ctx, test, runs, installed, canRun, runner, onChange, onDelete, onRun }: {
+export function TestView({ ctx, test, runs, installed, blocked, onRetry, runner, onChange, onDelete, onRun }: {
   ctx: AppletCtx;
   test: Test;
   /** Of this test, newest first. */
   runs: Run[];
   installed: ModelInfo[] | null;
-  /** False in a RightPlace without `ctx.sdk.models`. */
-  canRun: boolean;
+  /** Why no model can be asked, in one sentence. */
+  blocked: string | null;
+  /** Looks again; not there when that cannot help. */
+  onRetry?: () => void;
   runner: Runner;
   onChange: (test: Test) => void;
   onDelete: () => void;
@@ -23,7 +25,7 @@ export function TestView({ ctx, test, runs, installed, canRun, runner, onChange,
   const ids = useId();
   const running = runner.testId === test.id;
   const busy = runner.testId !== null;
-  const ready = canRun && !busy && test.message.trim() !== "";
+  const ready = blocked === null && installed !== null && !busy && test.message.trim() !== "";
   const isHere = (id: string) => installed?.some((model) => model.id === id) ?? false;
   const runnable = test.models.filter(isHere);
   const rest = (installed ?? []).filter((model) => !test.models.includes(model.id));
@@ -44,7 +46,7 @@ export function TestView({ ctx, test, runs, installed, canRun, runner, onChange,
           <Button disabled={!ready || runnable.length === 0} title={busy ? "Another test is running" : undefined} onClick={() => onRun(runnable)}><Play /> Run all</Button>
         )}
       </header>
-      {!canRun && <p className="mpg-notice">Update RightPlace to run models here.</p>}
+      {blocked && <p className="mpg-notice">{blocked}{onRetry && <Button variant="outline" onClick={onRetry}>Try again</Button>}</p>}
       <section className="mpg-ask">
         <div className="mpg-field">
           <label htmlFor={`${ids}s`}>Instructions</label>
@@ -65,7 +67,7 @@ export function TestView({ ctx, test, runs, installed, canRun, runner, onChange,
             here={installed ? isHere(id) : null} canRun={ready} onRun={() => onRun([id])}
             onRemove={() => set({ models: test.models.filter((other) => other !== id) })} />
         ))}
-        {canRun && (
+        {!blocked && (
           <div className="mpg-add">
             {installed?.length === 0 ? (
               <>

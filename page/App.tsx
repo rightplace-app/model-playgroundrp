@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Button, useConfirm, useToast } from "@rightplace/ui";
 import { useAppletUiState, useSidebarHost, type AppletCtx, type ModelInfo, type SidebarAction } from "@rightplace/applet-sdk/v2";
 import { FlaskConical, Plus } from "lucide-react";
+import { messageOf, TOO_OLD, whyNot } from "./lib/measure.js";
 import { buildSidebar, titleOf } from "./lib/sidebar.js";
 import { openStore, type Run, type Test } from "./lib/store.js";
 import { useRunner } from "./lib/useRunner.js";
 import { TestView } from "./TestView.js";
 
 const SAVE_AFTER_MS = 400;
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export default function App({ ctx }: { ctx: AppletCtx }) {
   const store = useMemo(() => openStore(ctx), [ctx]);
@@ -19,6 +19,8 @@ export default function App({ ctx }: { ctx: AppletCtx }) {
   const [failed, setFailed] = useState<string | null>(null);
   const [wantedId, setOpenId] = useAppletUiState<string | null>(ctx, `model-playground:${ctx.resourceId}:open`, null);
   const [installed, setInstalled] = useState<ModelInfo[] | null>(null);
+  /** Why no model can be asked here; null when they can, or while that is read. */
+  const [blocked, setBlocked] = useState<string | null>(models ? null : TOO_OLD);
   const [runs, setRuns] = useState<{ testId: string; list: Run[] } | null>(null);
   const [hostWaited, setHostWaited] = useState(false);
   /** Typing saves by itself, a moment after the last key. */
@@ -29,11 +31,11 @@ export default function App({ ctx }: { ctx: AppletCtx }) {
   const notSaved = useCallback((error: unknown) => toast({ title: "The test was not saved", message: messageOf(error), severity: "error" }), [toast]);
 
   const readModels = useCallback(() => {
-    models?.list().then((found) => setInstalled(found.models.filter((model) => model.kind === "text")), (error) => {
-      setInstalled([]);
-      toast({ title: "The models could not be read", message: messageOf(error), severity: "error" });
-    });
-  }, [models, toast]);
+    models?.list().then((found) => {
+      setInstalled(found.models.filter((model) => model.kind === "text"));
+      setBlocked(null);
+    }, (error) => setBlocked(whyNot(error)));
+  }, [models]);
 
   useEffect(() => {
     let current = true;
@@ -154,8 +156,8 @@ export default function App({ ctx }: { ctx: AppletCtx }) {
         {failed ? (
           <Empty title="The tests could not be read" text={failed} />
         ) : open ? (
-          <TestView key={open.id} ctx={ctx} test={open} runs={runs?.testId === open.id ? runs.list : []} installed={installed} canRun={Boolean(models)}
-            runner={runner} onChange={change} onDelete={() => void remove(open)} onRun={(wanted) => { saveNow(); runner.start(open, wanted); }} />
+          <TestView key={open.id} ctx={ctx} test={open} runs={runs?.testId === open.id ? runs.list : []} installed={installed} blocked={blocked}
+            onRetry={blocked === TOO_OLD ? undefined : readModels} runner={runner} onChange={change} onDelete={() => void remove(open)} onRun={(wanted) => { saveNow(); runner.start(open, wanted); }} />
         ) : tests ? (
           <Empty title="Compare AI models" text="Ask several models the same thing. See their answers side by side, with the time and memory each took.">
             <Button onClick={() => add()}><Plus /> New test</Button>
