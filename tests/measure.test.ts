@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { measure, seconds, shortName, size, speed, TOO_OLD, whyNot, type Live } from "../page/lib/measure";
-import type { Test } from "../page/lib/store";
+import { modelsOf, NO_PICTURE, testOf, withModels, type Test } from "../page/lib/store";
 
-const test: Test = { id: "t", title: "", system: " ", message: "Hello", temperature: 0, maxTokens: 64, models: ["acme/a-GGUF"], createdAt: 1 };
+const test: Test = { id: "t", title: "", kind: "text", picture: NO_PICTURE, system: " ", message: "Hello", temperature: 0, maxTokens: 64, models: ["acme/a-GGUF"], createdAt: 1 };
 
 /** A model whose answer moves the clock by itself. */
 function models(on: boolean, play: (h: { onStage(s: "answering"): void; onText(t: string): void }, tick: (ms: number) => void) => object) {
@@ -46,6 +46,60 @@ describe("one model's answer", () => {
   it("keeps a refusal as the outcome, with what came before it", async () => {
     const m = models(false, (h) => { h.onStage("answering"); h.onText("Go"); throw new Error("The computer was nearly out of memory."); });
     expect(await measure(m.sdk, test, "acme/a-GGUF", () => {}, () => {}, m.now)).toMatchObject({ ended: "refused", text: "Go", error: "The computer was nearly out of memory." });
+  });
+});
+
+describe("one model's picture", () => {
+  const drawn: Test = { ...test, kind: "picture", message: "A red apple", picture: { ...NO_PICTURE, models: ["acme/draw"], without: " ", side: 512, seed: 0 } };
+  /** An image model that is off, needs 3 s to start and 20 s for a picture. */
+  const drawing = (end: () => Promise<object>) => {
+    let clock = 0;
+    const asked: object[] = [];
+    const image = (request: object, { onProgress }: { onProgress(p: object): void }) => {
+      asked.push(request);
+      return { stop() {}, done: (async () => {
+        onProgress({ stage: "starting", share: null });
+        clock += 3000; onProgress({ stage: "making", share: null });
+        clock += 20_000; onProgress({ stage: "making", share: 1 });
+        return end();
+      })() };
+    };
+    return { asked, now: () => clock, sdk: { image, list: async () => ({ models: [{ id: "acme/draw", on: false, memoryBytes: 7 }] }) } as never };
+  };
+
+  it("times the start and the making apart, and asks only for what was set", async () => {
+    const m = drawing(async () => ({ dataBase64: "iVBO" }));
+    const live: Live[] = [];
+    const run = await measure(m.sdk, drawn, "acme/draw", (l) => live.push(l), () => {}, m.now);
+    expect(run).toMatchObject({ ended: "complete", image: "iVBO", startMs: 3000, answerMs: 20_000, firstMs: null, tokens: null, memoryBytes: 7 });
+    expect(run.picture).toEqual({ without: " ", side: 512, steps: null, guidance: null, seed: 0 });
+    expect(m.asked).toEqual([{ model: "acme/draw", prompt: "A red apple", width: 512, height: 512, seed: 0 }]);
+    expect(live.map((l) => [l.stage, l.share])).toEqual([["starting", null], ["making", null], ["making", 1]]);
+  });
+
+  it("keeps a stop and a refusal as the outcome", async () => {
+    const stopped = drawing(async () => ({ dataBase64: null }));
+    expect(await measure(stopped.sdk, drawn, "acme/draw", () => {}, () => {}, stopped.now)).toMatchObject({ ended: "stopped", error: null, answerMs: null });
+    const refused = drawing(async () => { throw new Error("A picture is already being made."); });
+    expect(await measure(refused.sdk, drawn, "acme/draw", () => {}, () => {}, refused.now)).toMatchObject({ ended: "refused", error: "A picture is already being made." });
+    const old = { list: async () => ({ models: [] }) } as never;
+    expect(await measure(old, drawn, "acme/draw", () => {}, () => {}, () => 0)).toMatchObject({ ended: "refused", error: TOO_OLD });
+  });
+});
+
+describe("a kept test", () => {
+  const row = { id: "t", title: "Old", system: "", message: "Hi", temperature: 0.7, max_tokens: 1024, models: '["acme/a"]', created_at: 1 };
+
+  it("from before pictures is a text test", () => {
+    expect(testOf({ ...row, kind: "text", picture: "{}" })).toMatchObject({ kind: "text", models: ["acme/a"], picture: NO_PICTURE });
+  });
+
+  it("keeps the models of both kinds apart", () => {
+    const both = testOf({ ...row, kind: "picture", picture: '{"models":["acme/draw"],"steps":20,"side":"x"}' });
+    expect(modelsOf(both)).toEqual(["acme/draw"]);
+    expect(both.picture).toMatchObject({ steps: 20, side: null });
+    const changed = withModels(both, []);
+    expect([changed.models, changed.picture.models]).toEqual([["acme/a"], []]);
   });
 });
 

@@ -1,0 +1,26 @@
+[package]
+name = "model-playground-methods"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Rust methods of @rightplace/model-playground (profile portable-wasm-v1)."
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rp-applet-guest = "0.1"
+serde_json = "1"
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+rusqlite = { version = "0.31", features = ["bundled"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,12 +1,20 @@
 {
   "schemaVersion": 2,
   "id": "@rightplace/model-playground",
-  "version": "0.1.1",
+  "runtime": "portable",
+  "portable": {
+    "profile": "portable-wasm-v1",
+    "methodsEntry": "dist/methods.wasm"
+  },
+  "version": "0.2.0",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.21",
     "publisher": {
       "name": "RightPlace"
+    },
+    "requiresPlatformApi": {
+      "methods": 1
     }
   },
   "name": "Model Playground",
@@ -15,6 +23,7 @@
   "color": "#0d9488",
   "category": "Developer",
   "description": "Ask several AI models the same thing and compare their answers, speed and memory.",
+  "agent_instruction": "A Model Playground asks AI models on this computer the same thing and keeps what each took. listModels names the models, saveTest makes a test, runTest asks them one after another (minutes, and it uses the computer's memory: run it when the person asked for it), listAnswers reads the results. Times and memory are of this computer only; do not rank models from them.",
   "maturity": "alpha",
   "defaultTabType": "rightplace.model-playground.playground",
   "resourceTypes": [
@@ -40,7 +49,11 @@
     "applet:state",
     "places:write",
     "navigation:write",
-    "clipboard:write"
+    "clipboard:write",
+    "native:capabilities",
+    "fs:local:write",
+    "fs:local:read",
+    "context_ids:create"
   ],
   "sync": {
     "databases": [
@@ -87,9 +100,349 @@
       }
     ]
   },
-  "categories": [],
-  "methods": [],
-  "tools": [],
+  "categories": [
+    {
+      "id": "models",
+      "label": "Models"
+    },
+    {
+      "id": "tests",
+      "label": "Tests"
+    },
+    {
+      "id": "answers",
+      "label": "Answers"
+    }
+  ],
+  "methods": [
+    {
+      "name": "@rightplace/model-playground.listModels",
+      "category": "models",
+      "permission": "models:run",
+      "defaultEnabled": true,
+      "description": "List the AI models on this computer: id, text or image, size, the free memory each needs, and which is on.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ],
+      "scope": "global"
+    },
+    {
+      "name": "@rightplace/model-playground.listTests",
+      "category": "tests",
+      "permission": "resourceDb:read",
+      "defaultEnabled": true,
+      "description": "List the tests of a Model Playground with their message, settings and models.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "description": "The Model Playground."
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ],
+      "scope": "resource"
+    },
+    {
+      "name": "@rightplace/model-playground.saveTest",
+      "category": "tests",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Make a test, or with id change the fields given. A text test asks each model the message; a picture test has the message drawn.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "description": "The Model Playground."
+          },
+          "id": {
+            "type": "string",
+            "description": "An existing test. Left out: a new one."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its name.",
+            "maxLength": 200
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "picture"
+            ],
+            "description": "text when left out."
+          },
+          "system": {
+            "type": "string",
+            "description": "Text: instructions the models follow.",
+            "maxLength": 65536
+          },
+          "message": {
+            "type": "string",
+            "description": "What every model is asked, or what the picture shows.",
+            "maxLength": 262144
+          },
+          "temperature": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2,
+            "description": "Text: 0 always takes the likeliest word. 0.7 when left out."
+          },
+          "maxTokens": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8192,
+            "description": "Text: the longest answer. 1024 when left out."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "description": "Ids from listModels."
+          },
+          "picture": {
+            "type": "object",
+            "description": "Picture: null leaves a setting to the model.",
+            "properties": {
+              "without": {
+                "type": "string",
+                "description": "What must not be in it.",
+                "maxLength": 65536
+              },
+              "side": {
+                "enum": [
+                  512,
+                  768,
+                  1024,
+                  null
+                ],
+                "description": "Width and height."
+              },
+              "steps": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 150,
+                "description": "More steps take longer."
+              },
+              "guidance": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 30,
+                "description": "How closely it follows the message."
+              },
+              "seed": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 2147483647,
+                "description": "The same number gives the same picture again."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:setter",
+        "safety:write"
+      ],
+      "scope": "resource"
+    },
+    {
+      "name": "@rightplace/model-playground.deleteTest",
+      "category": "tests",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Delete a test and its answers on this computer.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "description": "The Model Playground."
+          },
+          "testId": {
+            "type": "string",
+            "description": "From listTests."
+          }
+        },
+        "required": [
+          "resourceId",
+          "testId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:setter",
+        "safety:write"
+      ],
+      "scope": "resource"
+    },
+    {
+      "name": "@rightplace/model-playground.runTest",
+      "category": "answers",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Ask the models of a text test one after another and keep each answer with the time and memory it took. This can take minutes and uses the computer's memory.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "description": "The Model Playground."
+          },
+          "testId": {
+            "type": "string",
+            "description": "From listTests."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "description": "Only these. Left out: all models of the test."
+          }
+        },
+        "required": [
+          "resourceId",
+          "testId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ],
+      "scope": "resource",
+      "timeoutMs": 600000
+    },
+    {
+      "name": "@rightplace/model-playground.listAnswers",
+      "category": "answers",
+      "permission": "resourceDb:read",
+      "defaultEnabled": true,
+      "description": "List the kept answers of a test, newest first, with the time and memory each took on this computer.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "description": "The Model Playground."
+          },
+          "testId": {
+            "type": "string",
+            "description": "From listTests."
+          },
+          "model": {
+            "type": "string",
+            "description": "Only of this model."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "20 when left out."
+          }
+        },
+        "required": [
+          "resourceId",
+          "testId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ],
+      "scope": "resource"
+    },
+    {
+      "name": "@rightplace/model-playground.savePicture",
+      "category": "answers",
+      "permission": "fs:local:write",
+      "defaultEnabled": true,
+      "description": "Show the system's Save dialog for a picture the page shows.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "string",
+            "description": "The picture as base64 PNG."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name offered.",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "data",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:setter",
+        "safety:write"
+      ],
+      "scope": "global",
+      "maxParamsBytes": 16777216,
+      "timeoutMs": 600000
+    }
+  ],
+  "tools": [
+    "@rightplace/model-playground.listModels",
+    "@rightplace/model-playground.listTests",
+    "@rightplace/model-playground.saveTest",
+    "@rightplace/model-playground.deleteTest",
+    "@rightplace/model-playground.runTest",
+    "@rightplace/model-playground.listAnswers"
+  ],
   "events": {
     "publishes": [],
     "subscribes": []

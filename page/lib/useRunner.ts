@@ -1,4 +1,4 @@
-// Runs models one after another: only one text model of a computer is on at a time.
+// Runs models one after another: only one text or image model of a computer is on at a time.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ModelsSdk } from "@rightplace/applet-sdk/v2";
 import { measure, type Live } from "./measure.js";
@@ -36,15 +36,16 @@ export function useRunner(models: ModelsSdk | undefined, store: Store, onRun: (r
     void (async () => {
       for (const model of wanted) {
         if (mine.stopped) break;
-        const measured = await measure(models, test, model,
+        const { image, ...measured } = await measure(models, test, model,
           (now) => setLive((all) => ({ ...all, [model]: now })),
           (stopAnswer) => { mine.stopAnswer = stopAnswer; });
         mine.stopAnswer = () => {};
         const run: Run = { ...measured, id: crypto.randomUUID(), at: Date.now() };
+        // It is on the screen also when it cannot be kept.
+        const kept = store.addRun(run, image);
         onRunRef.current(run);
         setLive(({ [model]: _ended, ...rest }) => rest);
-        // It is on the screen also when it cannot be kept.
-        await store.addRun(run).catch((error) => console.warn("[model-playground] an answer was not kept:", error));
+        await kept.catch((error) => console.warn("[model-playground] an answer was not kept:", error));
       }
       work.current = null;
       setTestId(null);

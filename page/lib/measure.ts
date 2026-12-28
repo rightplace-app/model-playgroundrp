@@ -1,12 +1,17 @@
-// One model's answer to a test, with the time each part of it took on this computer.
+// One model's answer or picture for a test, with the time each part of it took on this computer.
 import type { ModelsSdk } from "@rightplace/applet-sdk/v2";
 import type { Run, Test } from "./store.js";
 
 /** What a column shows while its model works. */
 export interface Live {
-  stage: "waiting" | "starting" | "answering";
+  stage: "waiting" | "starting" | "answering" | "making";
   text: string;
+  /** Of a picture, 0 to 1; null while the engine does not say. */
+  share?: number | null;
 }
+
+/** `image` is the picture as base64 PNG. */
+export type Measured = Omit<Run, "id" | "at"> & { image?: string };
 
 export const TOO_OLD = "Update RightPlace to run models here.";
 
@@ -18,19 +23,70 @@ export function whyNot(error: unknown): string {
 
 export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/**
- * Asks `model` and answers the finished run; it never rejects, a refusal is a run too.
- * `onStart` gets the way to stop it.
- */
-export async function measure(
+type Measure = (
   models: ModelsSdk,
   test: Test,
   model: string,
   onLive: (live: Live) => void,
   onStart: (stop: () => void) => void,
-  now: () => number = () => performance.now(),
-): Promise<Omit<Run, "id" | "at">> {
-  const wasOn = await models.list().then((found) => found.models.some((m) => m.id === model && m.on), () => false);
+  now?: () => number,
+) => Promise<Measured>;
+
+/**
+ * Asks `model` and answers the finished run; it never rejects, a refusal is a run too.
+ * `onStart` gets the way to stop it.
+ */
+export const measure: Measure = (models, test, ...rest) => (test.kind === "picture" ? drawn : answered)(models, test, ...rest);
+
+const isOn = (models: ModelsSdk, model: string) =>
+  models.list().then((found) => found.models.some((m) => m.id === model && m.on), () => false);
+
+const memoryOf = (models: ModelsSdk, model: string) =>
+  models.list().then((found) => found.models.find((m) => m.id === model)?.memoryBytes ?? null, () => null);
+
+const drawn: Measure = async (models, test, model, onLive, onStart, now = () => performance.now()) => {
+  const wasOn = await isOn(models, model);
+  const asked = now();
+  let making: number | null = null;
+  const { models: _models, ...picture } = test.picture;
+  const run = {
+    testId: test.id, model, system: "", message: test.message, temperature: 0, maxTokens: 0, picture, text: "", tokens: null, firstMs: null,
+  };
+  const startMs = () => (wasOn || making === null ? null : Math.round(making - asked));
+  onLive({ stage: wasOn ? "making" : "starting", text: "", share: null });
+  try {
+    if (!models.image) throw new Error(TOO_OLD);
+    const { side, steps, guidance, seed } = picture;
+    const asking = models.image(
+      {
+        model,
+        prompt: test.message,
+        ...(picture.without.trim() ? { negativePrompt: picture.without } : {}),
+        ...(side === null ? {} : { width: side, height: side }),
+        ...(steps === null ? {} : { steps }),
+        ...(guidance === null ? {} : { guidance }),
+        ...(seed === null ? {} : { seed }),
+      },
+      {
+        onProgress({ stage, share }) {
+          if (stage !== "making") return;
+          making ??= now();
+          onLive({ stage, text: "", share });
+        },
+      },
+    );
+    onStart(asking.stop);
+    const { dataBase64 } = await asking.done;
+    const answerMs = Math.round(now() - (wasOn ? asked : making ?? asked));
+    if (!dataBase64) return { ...run, ended: "stopped", error: null, startMs: startMs(), answerMs: null, memoryBytes: null };
+    return { ...run, ended: "complete", error: null, startMs: startMs(), answerMs, memoryBytes: await memoryOf(models, model), image: dataBase64 };
+  } catch (error) {
+    return { ...run, ended: "refused", error: whyNot(error), startMs: startMs(), answerMs: null, memoryBytes: null };
+  }
+};
+
+const answered: Measure = async (models, test, model, onLive, onStart, now = () => performance.now()) => {
+  const wasOn = await isOn(models, model);
   const asked = now();
   let answering: number | null = null;
   let first: number | null = null;
@@ -69,12 +125,12 @@ export async function measure(
     onStart(answer.stop);
     const done = await answer.done;
     const end = now();
-    const memoryBytes = await models.list().then((found) => found.models.find((m) => m.id === model)?.memoryBytes ?? null, () => null);
+    const memoryBytes = await memoryOf(models, model);
     return { ...run, text: done.text, ended: done.ended, error: null, ...times(end), tokens: done.usage?.outputTokens ?? null, memoryBytes };
   } catch (error) {
     return { ...run, text, ended: "refused", error: messageOf(error), ...times(now()), tokens: null, memoryBytes: null };
   }
-}
+};
 
 export function seconds(ms: number | null): string | null {
   if (ms === null) return null;

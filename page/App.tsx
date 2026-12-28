@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Button, useConfirm, useToast } from "@rightplace/ui";
 import { useAppletUiState, useSidebarHost, type AppletCtx, type ModelInfo, type SidebarAction } from "@rightplace/applet-sdk/v2";
 import { FlaskConical, Plus } from "lucide-react";
+import { CopyContextIcon } from "./CopyContextIcon.js";
+import { copyContext } from "./lib/context.js";
 import { messageOf, TOO_OLD, whyNot } from "./lib/measure.js";
 import { buildSidebar, titleOf } from "./lib/sidebar.js";
-import { openStore, type Run, type Test } from "./lib/store.js";
+import { NO_PICTURE, openStore, type Run, type Test } from "./lib/store.js";
 import { useRunner } from "./lib/useRunner.js";
 import { TestView } from "./TestView.js";
 
@@ -32,7 +34,7 @@ export default function App({ ctx }: { ctx: AppletCtx }) {
 
   const readModels = useCallback(() => {
     models?.list().then((found) => {
-      setInstalled(found.models.filter((model) => model.kind === "text"));
+      setInstalled(found.models);
       setBlocked(null);
     }, (error) => setBlocked(whyNot(error)));
   }, [models]);
@@ -44,16 +46,21 @@ export default function App({ ctx }: { ctx: AppletCtx }) {
     readModels();
     // Another device changed a test.
     const listening = ctx.sdk.resourceSync?.onChanged?.(() => void read());
+    // An agent did, through a method.
+    const agents = ctx.sdk.dataChanges?.subscribe(() => void read());
     const wait = setTimeout(() => setHostWaited(true), 1000);
-    return () => { current = false; clearTimeout(wait); void listening?.then((off) => off(), () => {}); };
+    return () => { current = false; clearTimeout(wait); for (const ear of [listening, agents]) void ear?.then((off) => off(), () => {}); };
   }, [ctx, readModels, store]);
 
   useEffect(() => {
     if (!openId) return;
     let current = true;
-    store.runs(openId).then((list) => { if (current) setRuns({ testId: openId, list }); }, (error) => console.warn("[model-playground] earlier answers were not read:", error));
-    return () => { current = false; };
-  }, [openId, store]);
+    const read = () => store.runs(openId).then((list) => { if (current) setRuns({ testId: openId, list }); }, (error) => console.warn("[model-playground] earlier answers were not read:", error));
+    void read();
+    // An agent ran this test.
+    const agents = ctx.sdk.dataChanges?.subscribe(() => void read());
+    return () => { current = false; void agents?.then((off) => off(), () => {}); };
+  }, [ctx, openId, store]);
 
   const runner = useRunner(models, store, useCallback((run: Run) => {
     setRuns((shown) => (shown?.testId === run.testId ? { ...shown, list: [run, ...shown.list] } : shown));
@@ -77,6 +84,7 @@ export default function App({ ctx }: { ctx: AppletCtx }) {
   }, [saveNow]);
 
   const add = useCallback((from?: Test) => {
+    const firstTwo = (kind: ModelInfo["kind"]) => (installed ?? []).filter((model) => model.kind === kind).slice(0, 2).map((model) => model.id);
     const test: Test = {
       id: crypto.randomUUID(),
       title: from ? `${titleOf(from)} copy` : "",
@@ -84,7 +92,9 @@ export default function App({ ctx }: { ctx: AppletCtx }) {
       message: from?.message ?? "",
       temperature: from?.temperature ?? 0.7,
       maxTokens: from?.maxTokens ?? 1024,
-      models: from?.models ?? (installed ?? []).slice(0, 2).map((model) => model.id),
+      kind: from?.kind ?? "text",
+      models: from?.models ?? firstTwo("text"),
+      picture: from?.picture ?? { ...NO_PICTURE, models: firstTwo("image") },
       createdAt: Date.now(),
     };
     setTests((all) => [...(all ?? []), test]);
@@ -114,6 +124,15 @@ export default function App({ ctx }: { ctx: AppletCtx }) {
     }
   }, [confirm, runningId, stop, store, toast]);
 
+  const handOver = useCallback(async (test: Test) => {
+    try {
+      const without = await copyContext(ctx, test);
+      toast(without === null ? { title: "Context copied", severity: "success" } : { title: "Copied without an rpid", message: without, severity: "warning" });
+    } catch (error) {
+      toast({ title: "The context was not copied", message: messageOf(error), severity: "error" });
+    }
+  }, [ctx, toast]);
+
   const sidebar = useMemo(
     () => buildSidebar({ title: "Model Playground", tests: tests ?? [], openId, loading: tests === null && failed === null }),
     [failed, openId, tests],
@@ -128,6 +147,7 @@ export default function App({ ctx }: { ctx: AppletCtx }) {
         const test = tests?.find((other) => other.id === action.id);
         if (test) {
           host.presentMenu(action.token, [
+            { label: "Copy context", icon: CopyContextIcon, onAction: () => void handOver(test) },
             { label: "Duplicate", onAction: () => add(test) },
             { label: "Delete…", onAction: () => void remove(test) },
           ]);
@@ -156,10 +176,10 @@ export default function App({ ctx }: { ctx: AppletCtx }) {
         {failed ? (
           <Empty title="The tests could not be read" text={failed} />
         ) : open ? (
-          <TestView key={open.id} ctx={ctx} test={open} runs={runs?.testId === open.id ? runs.list : []} installed={installed} blocked={blocked}
-            onRetry={blocked === TOO_OLD ? undefined : readModels} runner={runner} onChange={change} onDelete={() => void remove(open)} onRun={(wanted) => { saveNow(); runner.start(open, wanted); }} />
+          <TestView key={open.id} ctx={ctx} store={store} test={open} runs={runs?.testId === open.id ? runs.list : []} installed={installed} blocked={blocked}
+            onRetry={blocked === TOO_OLD ? undefined : readModels} runner={runner} onChange={change} onDelete={() => void remove(open)} onCopyContext={() => void handOver(open)} onRun={(wanted) => { saveNow(); runner.start(open, wanted); }} />
         ) : tests ? (
-          <Empty title="Compare AI models" text="Ask several models the same thing. See their answers side by side, with the time and memory each took.">
+          <Empty title="Compare AI models" text="Ask several models the same thing. See their answers or pictures side by side, with the time and memory each took.">
             <Button onClick={() => add()}><Plus /> New test</Button>
           </Empty>
         ) : null}
