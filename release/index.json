@@ -1,6 +1,6 @@
 {
   "appletId": "@rightplace/model-playground",
-  "current": "0.1.1",
+  "current": "0.2.0",
   "packageId": "rightplace.model-playground",
   "schema": 1,
   "versions": {
@@ -15,6 +15,19 @@
       "sha256": "b14022ddd8c6f0eb781ce60d34301cbd701e712206729ceb08dd2bb2c51d2c0d",
       "signed": true,
       "size": 81650
+    },
+    "0.2.0": {
+      "commit": "74f54df8f7b79627d76417acf7d274f5dd4df4a8",
+      "crateSet": "1.93.0-2",
+      "file": "0.2.0/rightplace.model-playground-0.2.0.rpbundle.zip",
+      "kit": {
+        "digest": "b8c3fceb337b71b0a7c5b5f72f278cfea465445c8ff875dd9ffc267870d56947",
+        "version": "0.1.0"
+      },
+      "minHostVersion": "1.0.0-rc.21",
+      "sha256": "a3acef1927182a8d3482261079fef4da032590a427d78834b393a9f914c7ac0c",
+      "signed": true,
+      "size": 172645
     }
   }
 }
